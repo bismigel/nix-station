@@ -23,11 +23,11 @@
     "emacsorg": {
       "flake": false,
       "locked": {
-        "lastModified": 1792079734,
-        "narHash": "sha256-OA+X+82KaAbuNaD7wCHR2qzFQfon309nFyfPtTA+kXw=",
+        "lastModified": 1795715483,
+        "narHash": "sha256-8WWucmrESQPt4kQzfV7Cc4/gbeE6LoRKbaOsKJuzlJo=",
         "owner": "prawnfarmerdev",
         "repo": "emacsorg",
-        "rev": "e9ae92df2d7175c9695c25c2abfa3eddf43d2bcd",
+        "rev": "0afbc43cf174b3ef841ee728d0f1de03804049bb",
         "type": "github"
       },
       "original": {
