@@ -39,7 +39,6 @@ modules/
     packages.nix           # every application / CLI / font
     sway.nix               # Sway config + the session systemd units
     power.nix              # swayidle schedule (power-aware), audio idle inhibitor
-    audio.nix              # default source follows the default sink
     webcam.nix             # webcam white-balance reset at login
     desktop.nix            # dunst, rofi, ghostty, btop, fastfetch, GTK settings
     emacs.nix              # literate Emacs config (tangled from emacsorg)

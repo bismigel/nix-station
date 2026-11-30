@@ -48,10 +48,9 @@ input "type:touchpad" {
 
 ### Autostart
 # Nothing starts here. Every session daemon is a systemd user unit bound to
-# sway-session.target (modules/home/sway.nix, modules/home/audio.nix,
-# modules/home/power.nix, modules/home/webcam.nix): waybar, dunst, nm-applet,
-# blueman-applet, the polkit agent, power-manager, the weather poller,
-# audio-follow-output and sway-audio-idle-inhibit.
+# sway-session.target (modules/home/sway.nix, modules/home/power.nix,
+# modules/home/webcam.nix): waybar, dunst, nm-applet, blueman-applet, the polkit
+# agent, power-manager, the weather poller and sway-audio-idle-inhibit.
 #
 # All of them used to be `exec` lines here, which is the one thing sway cannot
 # make resilient: it does not restart a failed `exec`, and `swaymsg reload`
@@ -91,10 +90,10 @@ bindsym XF86AudioLowerVolume exec pactl set-sink-volume @DEFAULT_SINK@ -10%
 bindsym XF86AudioMute exec pactl set-sink-mute @DEFAULT_SINK@ toggle
 bindsym XF86AudioMicMute exec pactl set-source-mute @DEFAULT_SOURCE@ toggle
 # Mutes live on Fn+F1 (above, arrives as XF86AudioMute) and Shift+F1 for the mic.
-# F12 stays on sink cycling: cycle-audio.sh moves the default sink, and
-# audio-follow-output then drags the default source with it, so a mute on F12
-# would share a key with an output change.
+# F12 cycles outputs, Shift+F12 cycles inputs; neither touches the other, so an
+# output change can no longer move the microphone out from under a running call.
 bindsym Shift+F1 exec pactl set-source-mute @DEFAULT_SOURCE@ toggle
+bindsym Shift+F12 exec ~/.config/scripts/cycle-mic.sh
 # Touchpad toggle runs through swaymsg: "events toggle" is runtime-only.
 bindsym XF86TouchpadToggle exec swaymsg input type:touchpad events toggle
 

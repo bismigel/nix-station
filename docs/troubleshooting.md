@@ -35,7 +35,7 @@ crashed daemon stays gone for the session.
 
 ```sh
 systemctl --user list-units 'waybar' 'dunst' 'nm-applet' 'blueman-applet' \
-  'polkit-gnome*' 'power-manager' 'weather-daemon' 'audio-follow-output' \
+  'polkit-gnome*' 'power-manager' 'weather-daemon' \
   'swayidle' 'sway-audio-idle-inhibit'
 ```
 
@@ -49,7 +49,7 @@ the login PATH reliably, and home-manager's own `swayidle` unit hardcodes a PATH
 containing *bash only* (swayidle wraps commands in `sh -c`). Every unit that runs
 a script therefore sets `Environment = "PATH=..."`, using
 `config.home.profileDirectory` for the managed packages. See
-`modules/home/sway.nix` (`sessionUnit`), `power.nix`, `audio.nix`, `webcam.nix`.
+`modules/home/sway.nix` (`sessionUnit`), `power.nix`, `webcam.nix`.
 
 ## Idle, lock, blank, hibernate
 
@@ -112,15 +112,28 @@ systemctl --user is-active swayidle-lock-on-battery
 
 ## Audio
 
-**The microphone went live on its own.** `audio-follow-output.service` keeps the
-default source on the same `device.id` as the default sink, and it clears a mute
-that WirePlumber restored after a reconnect - otherwise calls capture silence.
-It only does that when a device appears/disappears or the default output changes.
-Volume and mute changes are `Event 'change' on sink`, which it explicitly does
-*not* treat as a device event, so a deliberate `Shift+F1` mute survives them.
+**Nothing moves the microphone automatically.** The default source is whichever
+device was chosen last and it stays there when the output changes, so a running
+call is never rewritten. Switch it by hand with `Shift+F12`
+(`files/scripts/cycle-mic.sh`), which skips `.monitor` sources.
+
+There used to be an `audio-follow-output.service` that repointed the default
+source at the input of the same `device.id` as the default sink. It was removed
+on 2026-11-29, for two reasons:
+
+- every default-source change is visible to applications, so Messenger and
+  Mumble re-opened their capture device mid-call when the output moved;
+- its event patterns matched `sink-input` as well as `sink`/`card` (`sink-input`
+  is a prefix of `sink`), so any stream starting to play - a notification sound,
+  a video, a browser tab - was read as a device change and lifted a deliberate
+  `Shift+F1` mute.
+
+If a headset reconnect comes back muted (WirePlumber restores mute per route),
+toggle it with `Shift+F1`; nothing does that for you any more.
 
 **Keys:** `Fn+F1` toggles the speaker mute (`XF86AudioMute`), `Shift+F1` the
-microphone, `F12` cycles output devices (`files/scripts/cycle-audio.sh`).
+microphone, `F12` cycles output devices (`files/scripts/cycle-audio.sh`),
+`Shift+F12` input devices (`files/scripts/cycle-mic.sh`).
 `$mod+F12` is free.
 
 **Crackling or a pop after idle.** `snd_hda_intel.power_save=0` and the PipeWire
