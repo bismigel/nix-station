@@ -38,6 +38,16 @@
       url = "github:prawnfarmerdev/emacsorg";
       flake = false;
     };
+
+    # Emacs porcelain for herdr (github.com/roman/herdr.el). Not on MELPA, so
+    # the source tree is linked onto Emacs's load path by
+    # modules/home/herdr.nix - source only, because nixpkgs already carries
+    # herdr itself and this flake's own nixpkgs/rust inputs would be dead
+    # weight here.
+    herdr-el = {
+      url = "github:roman/herdr.el";
+      flake = false;
+    };
   };
 
   # Dendritic entry point: the whole ./modules tree is the top-level

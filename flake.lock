@@ -54,6 +54,22 @@
         "type": "github"
       }
     },
+    "herdr-el": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1793379232,
+        "narHash": "sha256-EtR7XjexRcVNLIMJSF+VoiZhAc4pK0TxJkEFM0Z61Dc=",
+        "owner": "roman",
+        "repo": "herdr.el",
+        "rev": "47a71369cffc944ee5ff6bfe9afa9b34f4d49fff",
+        "type": "github"
+      },
+      "original": {
+        "owner": "roman",
+        "repo": "herdr.el",
+        "type": "github"
+      }
+    },
     "home-manager": {
       "inputs": {
         "nixpkgs": [
@@ -157,6 +173,7 @@
         "disko": "disko",
         "emacsorg": "emacsorg",
         "flake-parts": "flake-parts",
+        "herdr-el": "herdr-el",
         "home-manager": "home-manager",
         "import-tree": "import-tree",
         "nixpkgs": "nixpkgs",

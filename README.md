@@ -42,6 +42,7 @@ modules/
     webcam.nix             # webcam white-balance reset at login
     desktop.nix            # dunst, rofi, ghostty, btop, fastfetch, GTK settings
     emacs.nix              # literate Emacs config (tangled from emacsorg)
+    herdr.nix              # herdr (agents' terminal server) + herdr.el for Emacs
     shell.nix              # bash (prompt, aliases, PATH)
     scripts.nix            # ~/.config/scripts and ~/.local/bin helpers
     backup.nix             # nightly age-encrypted admin backup to R2
@@ -263,6 +264,17 @@ managed here:
   `readme.org` into `~/.emacs.d/{early-init.el,init.el}` plus the Menudo theme
   at `~/.emacs.d/config/theme.el`. Packages are installed on first launch by
   `package.el`; bump the config with `nix flake update emacsorg`.
+- **herdr** is the terminal workspace manager the coding agents (`pi`,
+  `claude`, `codex`) run under: a background server owns the panes and a local
+  socket exposes them. `modules/home/herdr.nix` installs the CLI from nixpkgs and
+  links [`roman/herdr.el`](https://github.com/roman/herdr.el) - the Emacs
+  porcelain over that socket - into `~/.emacs.d/herdr`, which is where the
+  emacsorg config looks for it before `C-c h` (`herdr-ui`) exists. No systemd
+  unit is added for the server: herdr spawns one on first client use, and a unit
+  would restart a server that is holding live agent panes on every switch. The
+  Emacs client does not spawn one itself, so it reads whatever server the last
+  `herdr` in a terminal left running. Bump the Elisp with
+  `nix flake update herdr-el`; the CLI moves with nixpkgs.
 - **Tree-sitter:** all nixpkgs grammars (`emacsPackages.treesit-grammars.with-all-grammars`)
   are provided and symlinked to `~/.emacs.d/tree-sitter`, so tree-sitter works
   without any runtime grammar compilation.
