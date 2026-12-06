@@ -116,6 +116,10 @@ let
 
     # Media / downloads
     mpv
+    # Jellyfin desktop client (JMP, mpv-based): direct-plays 4K HEVC 10-bit
+    # through VAAPI on the Radeon 780M, so the homelab's Skylake server never
+    # has to transcode a 2160p source (it can only manage ~0.19x realtime).
+    jellyfin-media-player
     qbittorrent
     deluge
     foliate
@@ -207,6 +211,15 @@ in
           opentofu
           yq
 
+          # ---- EasyShortlist local CI (scripts/ci-local.sh) ----
+          go
+          kustomize
+          kubeconform
+          postgresql_16 # throwaway Postgres for the DB tests
+          prometheus.cli # promtool, for the alert rule tests
+          ollama # local model serving; o11y-alert-tuner baseline/tuned evals
+          (python3.withPackages (p: [ p.pyyaml ])) # test-alerts.sh
+
           # ---- Server and disk diagnostics ----
           btrfs-progs
           smartmontools
@@ -226,6 +239,9 @@ in
           tmux
           opencode
           pi-coding-agent
+          antigravity-cli # agy, Google Antigravity CLI; config mirrors pi (~/.gemini)
+          antigravity-ide # the Antigravity desktop IDE (agent-first VS Code fork)
+          claude-code
           btop
           htop
           fastfetch

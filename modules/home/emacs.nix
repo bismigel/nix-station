@@ -44,9 +44,17 @@ in
   config.station.home =
     { ... }:
     {
+      # force: the tangle in the store is authoritative, so a locally tangled copy must not block the
+      # activation. Without this a `nixos-rebuild switch` that touches home-manager fails with
+      # "Existing file '/home/labanos/.emacs.d/init.el' would be clobbered" and, because home-manager runs
+      # inside switch-to-configuration, the whole activation exits non-zero *after* /etc has already been
+      # rewritten - so the bootloader never learns about the new generation (2026-12-06).
       home.file.".emacs.d/early-init.el".source = "${emacsConfig}/early-init.el";
+      home.file.".emacs.d/early-init.el".force = true;
       home.file.".emacs.d/init.el".source = "${emacsConfig}/init.el";
+      home.file.".emacs.d/init.el".force = true;
       home.file.".emacs.d/config/theme.el".source = "${emacsConfig}/config/theme.el";
+      home.file.".emacs.d/config/theme.el".force = true;
 
       # Emacs searches ~/.emacs.d/tree-sitter by default, so put the
       # Nix-built grammars there too. This makes tree-sitter work even when the

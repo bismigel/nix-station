@@ -35,6 +35,34 @@
   # and polkit, and exposes devices to the system DBus.
   services.fwupd.enable = true;
 
+  # ---- Memory: swapfile + userspace OOM killer -----------------------------
+  # The root filesystem is btrfs with compress=zstd:3, and a swapfile may not live on compressed extents:
+  # `fallocate` then `swapon` fails with EINVAL. The file exists, created once with
+  # `btrfs filesystem mkswapfile --size 16G /swapfile` (nocow + nodatasum). Declaring it here only keeps the
+  # fstab line, which NixOS regenerates from this list on every activation - a hand-edited /etc/fstab loses it
+  # at the next switch, and the box silently drops back to its 16 GB partition. No `size`, so the existing file
+  # is used as it is and never recreated.
+  swapDevices = [ { device = "/swapfile"; } ];
+
+  # systemd-oomd killed the whole terminal scope twice on 2026-12-06 (886 processes, once), at the stock
+  # 60% pressure / 30 s: a build that pushed this 13 GB machine into sustained reclaim took herdr and every
+  # agent pane with it. 90% / 2 min keeps oomd as a swap-coast backstop without firing on an ordinary spike.
+  # The section is [OOM] on systemd 262 - a [Manager] section is silently ignored ("Unknown section").
+  environment.etc."systemd/oomd.conf.d/60-limits.conf".text = ''
+    [OOM]
+    DefaultMemoryPressureLimit=90%
+    DefaultMemoryPressureDurationSec=120s
+    SwapUsedLimit=95%
+  '';
+
+  # zram: compressed swap in RAM, preferred over the disk swap by the generator's priority, so the box
+  # compresses instead of thrashing for the first several GB. On 13 GB this is the cheap relief; the disk
+  # swapfile stays as overflow. Remove this block if it ever measures worse.
+  zramSwap = {
+    enable = true;
+    memoryPercent = 50;
+  };
+
   # ---- Boot: UEFI + systemd-boot + LUKS2 ----
   boot = {
     loader = {
@@ -334,6 +362,11 @@
     remotePlay.openFirewall = true;
     localNetworkGameTransfers.openFirewall = true;
   };
+
+  # ---- Internal PKI ----
+  # Trust the Bakuran AI gateway Root CA (malunggay-ai / https://llm.lan)
+  # system-wide so curl, openssl, Go, Python, and native clients verify TLS.
+  security.pki.certificateFiles = [ ../files/certs/bakuran-ai-ca.crt ];
 
   # ---- Remote access ----
   # Deliberately off: nothing may SSH into this machine. `services.openssh` is
