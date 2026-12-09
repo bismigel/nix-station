@@ -8,7 +8,7 @@ let
 in
 {
   config.station.home =
-    { lib, ... }:   # home-manager's lib, which carries lib.hm.dag - the flake-parts lib outside does not
+    { lib, ... }: # home-manager's lib, which carries lib.hm.dag - the flake-parts lib outside does not
     {
       # bismigel/ai-harness holds the shared config for pi, Claude Code and agy: one AGENTS.md, one MCP server list,
       # one herdr skill, pi's models and extensions. Its install.sh symlinks them into ~/.agent and ~/.pi/agent.
@@ -38,7 +38,13 @@ in
         if [ -x "$repo/install.sh" ]; then
           # Idempotent, and refuses to overwrite a differing live file without --force: a first run on a new machine
           # links cleanly, and an existing local config is reported rather than clobbered.
-          PATH="${lib.makeBinPath [ pkgs.coreutils pkgs.diffutils pkgs.findutils ]}:$PATH" \
+          PATH="${
+            lib.makeBinPath [
+              pkgs.coreutils
+              pkgs.diffutils
+              pkgs.findutils
+            ]
+          }:$PATH" \
             "$repo/install.sh" \
             || echo "ai-harness: install.sh reported drift. Run ~/projects/ai-harness/install.sh --check, then --force to keep a backup." >&2
         fi
