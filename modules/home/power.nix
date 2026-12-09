@@ -18,7 +18,12 @@ let
   # backlight leaves DRM alone, and if the restore path ever fails
   # `brightnessctl set 50%` from tty2 brings the panel back.
   panelOff = "${pkgs.brightnessctl}/bin/brightnessctl -q -s set 0";
-  panelOn = "${pkgs.brightnessctl}/bin/brightnessctl -q -r";
+  # `-r` needs the state file the blank wrote in $XDG_RUNTIME_DIR; if it is gone
+  # (it has been, after a unit ran without it) the restore fails and the panel
+  # stays at 0%, i.e. an invisible screen with no way to see the lock prompt.
+  # Fall back to a visible level rather than leaving it dark.
+  brightnessFallback = "${pkgs.brightnessctl}/bin/brightnessctl -q set 25%";
+  panelOn = "${pkgs.brightnessctl}/bin/brightnessctl -q -r || ${brightnessFallback}";
 in
 {
   config.station.home =
@@ -107,6 +112,9 @@ in
             # screen is locked, and `systemctl start` has to return immediately
             # so swayidle is not blocked.
             ExecStart = "${pkgs.swaylock}/bin/swaylock -f";
+            # The idle blank (30 s later) may have dimmed the panel to 0%; the
+            # user has to be able to see what they unlocked into.
+            ExecStopPost = panelOn;
           };
         };
         swayidle-lock-on-battery = {
@@ -114,7 +122,10 @@ in
             Description = "Lock the session after idle on battery";
             ConditionACPower = false;
           };
-          Service.ExecStart = "${pkgs.swaylock}/bin/swaylock -f";
+          Service = {
+            ExecStart = "${pkgs.swaylock}/bin/swaylock -f";
+            ExecStopPost = panelOn;
+          };
         };
         swayidle-blank-on-ac = {
           Unit = {
