@@ -35,7 +35,7 @@ crashed daemon stays gone for the session.
 
 ```sh
 systemctl --user list-units 'waybar' 'dunst' 'nm-applet' 'blueman-applet' \
-  'polkit-gnome*' 'power-manager' 'weather-daemon' 'audio-follow-output' \
+  'polkit-gnome*' 'power-manager' 'weather-daemon' \
   'swayidle' 'sway-audio-idle-inhibit'
 ```
 
@@ -49,27 +49,32 @@ the login PATH reliably, and home-manager's own `swayidle` unit hardcodes a PATH
 containing *bash only* (swayidle wraps commands in `sh -c`). Every unit that runs
 a script therefore sets `Environment = "PATH=..."`, using
 `config.home.profileDirectory` for the managed packages. See
-`modules/home/sway.nix` (`sessionUnit`), `power.nix`, `audio.nix`, `webcam.nix`.
+`modules/home/sway.nix` (`sessionUnit`), `power.nix`, `webcam.nix`.
 
 ## Idle, lock, blank, hibernate
 
 ```sh
 journalctl --user -u swayidle -b    # what fired, and when
 loginctl show-session "$XDG_SESSION_ID" -p LockedHint
-systemctl --user is-active swayidle-lock-on-battery
+systemctl --user is-active hibernate-on-battery
 ```
+
+- **Idle lock and blank are disabled** (2026-12-14). All four flat-red incidents
+  began with the same sequence - `Started swayidle-lock-on-*`, the panel blanked
+  30 s later, then on unlock/return sway rendered a uniform `#ff0000` that
+  survived config reloads, mode changes, output re-creation, `bg` colour changes
+  and killing `swaybg`, with no renderer error in any log, until the compositor
+  was restarted. So the idle lock/blank units were removed rather than left
+  armed; `before-sleep` still locks on suspend/hibernate.
+
+  | | lock | blank | hibernate |
+  |---|---|---|---|
+  | battery | - | - | 15 min |
+  | AC | - | - | never |
 
 - swayidle's timeouts are static, so each one starts a unit carrying
   `ConditionACPower`; systemd decides whether it applies. Starting the unit for
   the other power source is a skip, not an error.
-
-  | | lock | blank | hibernate |
-  |---|---|---|---|
-  | battery | 10 min | 10.5 min | 15 min |
-  | AC | 2 h | 2 h 30 s | never |
-
-- **The screen locked while I was on battery** is that table, not a bug. The
-  journal shows `Started swayidle-lock-on-battery.service` at the idle mark.
 - **Nothing hibernates on AC.** `hibernate-on-battery.service` and the battery
   units carry `ConditionACPower=false`; the lid path uses plain `suspend` on AC.
 - **Lid close** is `suspend-then-hibernate` on battery and `suspend` on AC
@@ -78,18 +83,62 @@ systemctl --user is-active swayidle-lock-on-battery
 - **Hibernation does not resume.** It needs swap >= RAM (`/dev/pool/swap`, 16 G
   vs 13 GiB) and `resume=` on the kernel command line; both come from
   `nixos/disko-labanos.nix`.
+- **Red screen on the session VT, and a lock screen that cannot be unlocked.**
+  Blanking was `swaymsg output * dpms off`. After the following `dpms on` the
+  output stayed dead: sway reported success, `swaymsg -t get_outputs` kept
+  `dpms: false`, and the panel held a flat `#ff0000` frame (a 2560x1600 capture
+  was 100% `#ff0000`, one colour, cursor still moving) while the session kept
+  running - so a lock screen could not be repainted and could not be unlocked.
+  Two separate defects were found, see [wlroots-gamma-reset.md](wlroots-gamma-reset.md):
+  * wlroots 0.20.2 aborts the whole atomic commit when a NULL colour transform
+    is "reset" on a CRTC that has no gamma LUT at all (`legacy.c` returns false
+    for `size == 0`, and `atomic_device_commit()`'s `goto out` logs nothing).
+    Verified and fixed in a VM; sway only shows `Backend commit failed`.
+  * On this amdgpu panel the output *did* come back and commits succeeded, yet
+    every frame was flat red - including the screencopy output - until the
+    session was restarted. Unreproduced in the VM and still unexplained.
+
+  `Failed to disable CRTC 80` on VT switches and `Atomic commit failed:
+  Permission denied` during pause are expected: the kernel drops DRM master when
+  the VT goes away, so the teardown commit cannot succeed. They are noise, not
+  the cause.
+
+  Blanking is now the backlight (`brightnessctl -q -s set 0`, restored by
+  `brightnessctl -q -r` on the swayidle `resume` event), so the output is never
+  disabled and neither defect can be reached. A plain VT switch (Ctrl+Alt+F1)
+  does not do this. Recovery from a wedged session: log in on tty2 and
+  `swaymsg exit`, then log back in on tty1.
+- **The backlight attribute is group-writable.** `brightnessctl` in a user unit
+  cannot use logind's `SetBrightness` (the systemd --user manager is not a seat
+  session), so a udev rule in `nixos/labanos.nix` gives the `video` group write
+  access to `/sys/class/backlight/*/brightness`. Saved brightness lives in
+  `$XDG_RUNTIME_DIR/brightnessctl`, so it never survives a reboot - a stuck dim
+  panel is also just `brightnessctl set 50%` or the `Fn` brightness keys.
 
 ## Audio
 
-**The microphone went live on its own.** `audio-follow-output.service` keeps the
-default source on the same `device.id` as the default sink, and it clears a mute
-that WirePlumber restored after a reconnect - otherwise calls capture silence.
-It only does that when a device appears/disappears or the default output changes.
-Volume and mute changes are `Event 'change' on sink`, which it explicitly does
-*not* treat as a device event, so a deliberate `Shift+F1` mute survives them.
+**Nothing moves the microphone automatically.** The default source is whichever
+device was chosen last and it stays there when the output changes, so a running
+call is never rewritten. Switch it by hand with `Shift+F12`
+(`files/scripts/cycle-mic.sh`), which skips `.monitor` sources.
+
+There used to be an `audio-follow-output.service` that repointed the default
+source at the input of the same `device.id` as the default sink. It was removed
+on 2026-11-29, for two reasons:
+
+- every default-source change is visible to applications, so Messenger and
+  Mumble re-opened their capture device mid-call when the output moved;
+- its event patterns matched `sink-input` as well as `sink`/`card` (`sink-input`
+  is a prefix of `sink`), so any stream starting to play - a notification sound,
+  a video, a browser tab - was read as a device change and lifted a deliberate
+  `Shift+F1` mute.
+
+If a headset reconnect comes back muted (WirePlumber restores mute per route),
+toggle it with `Shift+F1`; nothing does that for you any more.
 
 **Keys:** `Fn+F1` toggles the speaker mute (`XF86AudioMute`), `Shift+F1` the
-microphone, `F12` cycles output devices (`files/scripts/cycle-audio.sh`).
+microphone, `F12` cycles output devices (`files/scripts/cycle-audio.sh`),
+`Shift+F12` input devices (`files/scripts/cycle-mic.sh`).
 `$mod+F12` is free.
 
 **Crackling or a pop after idle.** `snd_hda_intel.power_save=0` and the PipeWire

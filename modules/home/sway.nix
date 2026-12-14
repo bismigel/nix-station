@@ -15,7 +15,7 @@ let
   # polkit agent and power-manager.sh all exit 0 when another instance (or the
   # same instance after an initial start) already holds their bus name. A
   # `Restart = "always"` would spin on that. Daemons that must run - waybar,
-  # audio-follow-output, sway-audio-idle-inhibit - keep `always`.
+  # sway-audio-idle-inhibit - keep `always`.
   sessionUnit =
     {
       description,

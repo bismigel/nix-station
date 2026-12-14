@@ -39,10 +39,10 @@ modules/
     packages.nix           # every application / CLI / font
     sway.nix               # Sway config + the session systemd units
     power.nix              # swayidle schedule (power-aware), audio idle inhibitor
-    audio.nix              # default source follows the default sink
     webcam.nix             # webcam white-balance reset at login
     desktop.nix            # dunst, rofi, ghostty, btop, fastfetch, GTK settings
     emacs.nix              # literate Emacs config (tangled from emacsorg)
+    herdr.nix              # herdr (agents' terminal server) + herdr.el for Emacs
     shell.nix              # bash (prompt, aliases, PATH)
     scripts.nix            # ~/.config/scripts and ~/.local/bin helpers
     backup.nix             # nightly age-encrypted admin backup to R2
@@ -120,16 +120,15 @@ nothing assumes `okra` or `labanos`.
   reproduces the old look (black bar, i3 workspace colours, the i3status
   good/degraded/bad palette) and adds threshold colours: battery goes amber at
   15% and red at 5%, with the same treatment for cpu/memory/disk.
-- **Idle timeouts depend on the power source.** swayidle's timeouts are static
-  and two instances would double-fire, so every branch is registered and each
-  timeout starts a small unit (`swayidle-lock-on-{ac,battery}`,
-  `swayidle-dpms-off-on-{ac,battery}`, `hibernate-on-battery`) whose
-  `ConditionACPower` lets **systemd** pick: the unit for the other power source
-  is simply skipped. No shell dispatcher is involved. On AC the session locks
-  after **2 hours** and never hibernates; on battery it locks at **10 minutes**,
-  blanks 30 s later, and hibernates at **15 minutes**. Locking before hibernating
-  means a refused or failed hibernation still leaves a dark, locked screen.
-  `before-sleep` always locks too, so a lid close locks immediately.
+- **Idle: nothing locks or blanks, battery still hibernates.** The idle
+  lock/blank units are disabled: every "flat red screen, nothing repaints"
+  incident followed lock -> blank -> unlock and needed a compositor restart to
+  clear (see `docs/troubleshooting.md` and `docs/wlroots-gamma-reset.md`). What
+  is left is one swayidle timeout, `hibernate-on-battery` at **15 minutes**,
+  carrying `ConditionACPower=false` so AC never hibernates; `before-sleep` still
+  runs `swaylock -f`, so a lid close or suspend locks immediately. Both the
+  lock and the blank units are kept out of the config until that red frame is
+  root-caused.
 - **Every session daemon is a systemd user unit** (`modules/home/sway.nix`), not
   a sway `exec`: sway does not restart a failed `exec` and `swaymsg reload` never
   re-runs one, so a crashed bar/applet/notification daemon stayed gone for the
@@ -262,6 +261,17 @@ managed here:
   `readme.org` into `~/.emacs.d/{early-init.el,init.el}` plus the Menudo theme
   at `~/.emacs.d/config/theme.el`. Packages are installed on first launch by
   `package.el`; bump the config with `nix flake update emacsorg`.
+- **herdr** is the terminal workspace manager the coding agents (`pi`,
+  `claude`, `codex`) run under: a background server owns the panes and a local
+  socket exposes them. `modules/home/herdr.nix` installs the CLI from nixpkgs and
+  links [`roman/herdr.el`](https://github.com/roman/herdr.el) - the Emacs
+  porcelain over that socket - into `~/.emacs.d/herdr`, which is where the
+  emacsorg config looks for it before `C-c h` (`herdr-ui`) exists. No systemd
+  unit is added for the server: herdr spawns one on first client use, and a unit
+  would restart a server that is holding live agent panes on every switch. The
+  Emacs client does not spawn one itself, so it reads whatever server the last
+  `herdr` in a terminal left running. Bump the Elisp with
+  `nix flake update herdr-el`; the CLI moves with nixpkgs.
 - **Tree-sitter:** all nixpkgs grammars (`emacsPackages.treesit-grammars.with-all-grammars`)
   are provided and symlinked to `~/.emacs.d/tree-sitter`, so tree-sitter works
   without any runtime grammar compilation.
