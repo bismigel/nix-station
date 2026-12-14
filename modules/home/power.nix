@@ -9,21 +9,6 @@ let
   # home-manager gives its unit - bash only, on purpose (see below). Every
   # binary invoked from a timeout is therefore an absolute path.
   startUnit = unit: "${pkgs.systemd}/bin/systemctl --user start ${unit}.service";
-  # Blank by dimming the backlight, never with `swaymsg output * dpms off`.
-  # DPMS disables the CRTC, and on this GPU (amdgpu, eDP-1) the unblank never
-  # re-creates the output: the panel is left scanning a dead framebuffer
-  # (uniform red, cursor still moving, `grim` captures it byte-identically)
-  # while the session keeps running - so a lock screen can never be repainted
-  # and the machine cannot be unlocked from the console it is on. The
-  # backlight leaves DRM alone, and if the restore path ever fails
-  # `brightnessctl set 50%` from tty2 brings the panel back.
-  panelOff = "${pkgs.brightnessctl}/bin/brightnessctl -q -s set 0";
-  # `-r` needs the state file the blank wrote in $XDG_RUNTIME_DIR; if it is gone
-  # (it has been, after a unit ran without it) the restore fails and the panel
-  # stays at 0%, i.e. an invisible screen with no way to see the lock prompt.
-  # Fall back to a visible level rather than leaving it dark.
-  brightnessFallback = "${pkgs.brightnessctl}/bin/brightnessctl -q set 25%";
-  panelOn = "${pkgs.brightnessctl}/bin/brightnessctl -q -r || ${brightnessFallback}";
 in
 {
   config.station.home =
@@ -42,11 +27,19 @@ in
       #
       # Schedule:
       #
-      #   AC      : lock at 2 hours, blank 30 s later. before-sleep still locks
-      #             on lid/suspend, and nothing hibernates on AC (see logind).
-      #   battery : lock at 10 min, blank at 10.5 min, hibernate at 15 min.
-      #             Lock first: if hibernation is refused or fails, the screen is
-      #             already dark and locked instead of sitting open.
+      #   AC      : nothing idles. before-sleep still locks on lid/suspend, and
+      #             nothing hibernates on AC (see logind).
+      #   battery : hibernate at 15 min. before-sleep locks first, so a refused
+      #             or failed hibernation still leaves a locked screen.
+      #
+      # Idle LOCK and BLANK are deliberately not scheduled: every red-frame
+      # incident (4 of 4: 2026-11-16, 11-23, 12-09, 12-14) followed
+      # lock -> blank -> unlock, after which sway renders a flat #ff0000 with no
+      # error in any log, and only a compositor restart clears it (see
+      # docs/troubleshooting.md). The panel previously blanked by dimming the
+      # backlight (`brightnessctl -q -s set 0`, restored on swayidle's resume
+      # event), which is safe on its own but does nothing about the lock that
+      # precedes it. Re-enable these two only once that is root-caused.
       #
       # swayidle's timeouts are static, but the wanted schedule depends on the
       # power source. Two swayidle instances would double-fire, and restarting
@@ -59,29 +52,11 @@ in
       services.swayidle = {
         enable = true;
         timeouts = [
-          # Battery: lock, blank, then hibernate on the same idle run.
-          {
-            timeout = 600;
-            command = startUnit "swayidle-lock-on-battery";
-          }
-          {
-            timeout = 630;
-            command = startUnit "swayidle-blank-on-battery";
-            resumeCommand = panelOn;
-          }
+          # Battery only; AC never hibernates on idle. No lock or blank
+          # timeouts - see the Schedule comment above.
           {
             timeout = 900;
             command = startUnit "hibernate-on-battery";
-          }
-          # AC: two hours.
-          {
-            timeout = 7200;
-            command = startUnit "swayidle-lock-on-ac";
-          }
-          {
-            timeout = 7230;
-            command = startUnit "swayidle-blank-on-ac";
-            resumeCommand = panelOn;
           }
         ];
         events.before-sleep = "${pkgs.swaylock}/bin/swaylock -f";
@@ -99,54 +74,11 @@ in
           Install.WantedBy = lib.mkForce [ "sway-session.target" ];
         };
 
-        # One unit per idle action per power source. ConditionACPower lets
-        # systemd make the AC/battery decision; the mismatch case is skipped
-        # rather than guarded in shell.
-        swayidle-lock-on-ac = {
-          Unit = {
-            Description = "Lock the session after idle on AC";
-            ConditionACPower = true;
-          };
-          Service = {
-            # Not oneshot: swaylock stays in the foreground for as long as the
-            # screen is locked, and `systemctl start` has to return immediately
-            # so swayidle is not blocked.
-            ExecStart = "${pkgs.swaylock}/bin/swaylock -f";
-            # The idle blank (30 s later) may have dimmed the panel to 0%; the
-            # user has to be able to see what they unlocked into.
-            ExecStopPost = panelOn;
-          };
-        };
-        swayidle-lock-on-battery = {
-          Unit = {
-            Description = "Lock the session after idle on battery";
-            ConditionACPower = false;
-          };
-          Service = {
-            ExecStart = "${pkgs.swaylock}/bin/swaylock -f";
-            ExecStopPost = panelOn;
-          };
-        };
-        swayidle-blank-on-ac = {
-          Unit = {
-            Description = "Blank the panel after idle on AC";
-            ConditionACPower = true;
-          };
-          Service = {
-            Type = "oneshot";
-            ExecStart = panelOff;
-          };
-        };
-        swayidle-blank-on-battery = {
-          Unit = {
-            Description = "Blank the panel after idle on battery";
-            ConditionACPower = false;
-          };
-          Service = {
-            Type = "oneshot";
-            ExecStart = panelOff;
-          };
-        };
+        # The idle lock/blank units (swayidle-lock-on-*, swayidle-blank-on-*)
+        # were removed rather than left unused: they carried the red-frame
+        # trigger and the lock unit's ExecStopPost restore never worked anyway
+        # (`swaylock -f` daemonizes, so the unit ends a second after it starts).
+        # before-sleep still runs swaylock directly.
 
         # Battery-only hibernate. ConditionACPower is evaluated natively by
         # systemd: on AC the unit is skipped, so the session only locks and

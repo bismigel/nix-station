@@ -120,18 +120,15 @@ nothing assumes `okra` or `labanos`.
   reproduces the old look (black bar, i3 workspace colours, the i3status
   good/degraded/bad palette) and adds threshold colours: battery goes amber at
   15% and red at 5%, with the same treatment for cpu/memory/disk.
-- **Idle timeouts depend on the power source.** swayidle's timeouts are static
-  and two instances would double-fire, so every branch is registered and each
-  timeout starts a small unit (`swayidle-lock-on-{ac,battery}`,
-  `swayidle-blank-on-{ac,battery}`, `hibernate-on-battery`) whose
-  `ConditionACPower` lets **systemd** pick: the unit for the other power source
-  is simply skipped. No shell dispatcher is involved. On AC the session locks
-  after **2 hours** and never hibernates; on battery it locks at **10 minutes**,
-  blanks 30 s later, and hibernates at **15 minutes**. Locking before hibernating
-  means a refused or failed hibernation still leaves a dark, locked screen.
-  Blanking dims the backlight (`brightnessctl -s set 0`), never DPMS: see
-  `modules/home/power.nix` for why.
-  `before-sleep` always locks too, so a lid close locks immediately.
+- **Idle: nothing locks or blanks, battery still hibernates.** The idle
+  lock/blank units are disabled: every "flat red screen, nothing repaints"
+  incident followed lock -> blank -> unlock and needed a compositor restart to
+  clear (see `docs/troubleshooting.md` and `docs/wlroots-gamma-reset.md`). What
+  is left is one swayidle timeout, `hibernate-on-battery` at **15 minutes**,
+  carrying `ConditionACPower=false` so AC never hibernates; `before-sleep` still
+  runs `swaylock -f`, so a lid close or suspend locks immediately. Both the
+  lock and the blank units are kept out of the config until that red frame is
+  root-caused.
 - **Every session daemon is a systemd user unit** (`modules/home/sway.nix`), not
   a sway `exec`: sway does not restart a failed `exec` and `swaymsg reload` never
   re-runs one, so a crashed bar/applet/notification daemon stayed gone for the

@@ -56,20 +56,25 @@ a script therefore sets `Environment = "PATH=..."`, using
 ```sh
 journalctl --user -u swayidle -b    # what fired, and when
 loginctl show-session "$XDG_SESSION_ID" -p LockedHint
-systemctl --user is-active swayidle-lock-on-battery
+systemctl --user is-active hibernate-on-battery
 ```
+
+- **Idle lock and blank are disabled** (2026-12-14). All four flat-red incidents
+  began with the same sequence - `Started swayidle-lock-on-*`, the panel blanked
+  30 s later, then on unlock/return sway rendered a uniform `#ff0000` that
+  survived config reloads, mode changes, output re-creation, `bg` colour changes
+  and killing `swaybg`, with no renderer error in any log, until the compositor
+  was restarted. So the idle lock/blank units were removed rather than left
+  armed; `before-sleep` still locks on suspend/hibernate.
+
+  | | lock | blank | hibernate |
+  |---|---|---|---|
+  | battery | - | - | 15 min |
+  | AC | - | - | never |
 
 - swayidle's timeouts are static, so each one starts a unit carrying
   `ConditionACPower`; systemd decides whether it applies. Starting the unit for
   the other power source is a skip, not an error.
-
-  | | lock | blank | hibernate |
-  |---|---|---|---|
-  | battery | 10 min | 10.5 min | 15 min |
-  | AC | 2 h | 2 h 30 s | never |
-
-- **The screen locked while I was on battery** is that table, not a bug. The
-  journal shows `Started swayidle-lock-on-battery.service` at the idle mark.
 - **Nothing hibernates on AC.** `hibernate-on-battery.service` and the battery
   units carry `ConditionACPower=false`; the lid path uses plain `suspend` on AC.
 - **Lid close** is `suspend-then-hibernate` on battery and `suspend` on AC
