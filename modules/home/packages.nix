@@ -8,17 +8,6 @@ let
   pkgs = config.station.pkgs;
   inherit (pkgs.stdenv.hostPlatform) system;
 
-  # Brave is missing from the nixos-unstable pin: it was removed while
-  # unmaintained (#582838) and re-added on master in #584534, which has not
-  # reached nixos-unstable yet. Take it from the pinned revision flake.nix;
-  # only the wrapper is built locally, the browser itself comes from cache.
-  # Drop this along with the `nixpkgs-brave` input once unstable has it.
-  pkgsBrave = import inputs.nixpkgs-brave {
-    inherit system;
-    config.allowUnfree = true;
-  };
-  brave = pkgsBrave.brave;
-
   # nixpkgs' bws 2.1.0 dropped libsqlite3 from buildInputs, but its
   # libsqlite3-sys crate still links against it, so the final link fails with
   # `ld: cannot find -lsqlite3`. Put the library back until nixpkgs is fixed.
@@ -26,23 +15,27 @@ let
     buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.sqlite ];
   });
 
-  # RuneScape 3's native Linux client (used by Bolt) needs OpenSSL 1.1, which
-  # nixpkgs removed as end-of-life, so source it from the pinned older nixpkgs.
+  # nixpkgs 2026-12-24 turned on pythonMetadataCheckPhase by default; deluge-gtk's
+  # pname differs from its PyPI dist name (deluge), so the phase fails on an
+  # otherwise successful build. Skip that check for deluge until nixpkgs fixes it.
+  delugeFixed = pkgs.deluge.overrideAttrs (_: {
+    dontCheckPythonMetadata = true;
+  });
+
+  # RuneScape 3's native Linux client (used by Bolt) needs OpenSSL 1.1 and
+  # GTK 2, both removed as end-of-life from current nixpkgs; source them from
+  # the pinned older nixpkgs and inject them into Bolt's FHS environment.
   pkgsOld = import inputs.nixpkgs-old {
     inherit system;
     config.permittedInsecurePackages = [ "openssl-1.1.1w" ];
   };
-  openssl11 = pkgsOld.openssl_1_1;
 
-  # nixpkgs' bolt-launcher leaves out GTK2 (needed by the RS3 client) unless
-  # enableRS3 is set, and never provides OpenSSL 1.1. Wrap it so the sandboxed
-  # client finds both.
-  boltPkg = pkgs.bolt-launcher.override { enableRS3 = true; };
-
-  boltLauncher = pkgs.writeShellScriptBin "bolt-launcher" ''
-    export LD_LIBRARY_PATH="${lib.getLib openssl11}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-    exec ${boltPkg}/bin/bolt-launcher "$@"
-  '';
+  boltLauncher = pkgs.bolt-launcher.override {
+    extraPkgs = _: [
+      pkgsOld.openssl_1_1
+      pkgsOld.gtk2-x11
+    ];
+  };
 
   # sway cannot render absolute-path StatusNotifierItem IconName values.
   # swaybar/tray/icon.c has no '/' special case: it concatenates the whole path
@@ -59,6 +52,8 @@ let
   # to be an SVG - that was purely the missing GDK_PIXBUF_MODULE_FILE in
   # identity.nix.)
   protonVpnTray = pkgs.proton-vpn.overrideAttrs (old: {
+    # Same 2026-12-24 nixpkgs regression as deluge: pname differs from the PyPI dist name.
+    dontCheckPythonMetadata = true;
     postPatch = (old.postPatch or "") + ''
       tray=proton/vpn/app/gtk/widgets/main/tray_indicator.py
       if [ -f "$tray" ]; then
@@ -121,8 +116,10 @@ let
     # has to transcode a 2160p source (it can only manage ~0.19x realtime).
     jellyfin-media-player
     qbittorrent
-    deluge
+    delugeFixed
     foliate
+    # Audiobook player (m4b/mp3) with chapter support.
+    cozy
 
     # Gaming (steam is provided by programs.steam.enable on NixOS)
     gamescope
@@ -271,24 +268,5 @@ in
         ]
         ++ fonts
         ++ lib.optionals pkgs.stdenv.hostPlatform.isx86_64 graphical;
-
-      # Wrapping bolt-launcher (above) drops the .desktop file the package ships,
-      # so recreate it and its icon here to keep it searchable in rofi.
-      xdg.desktopEntries."bolt-launcher" = {
-        name = "Bolt Launcher";
-        genericName = "RuneScape";
-        comment = "Alternative launcher for RuneScape (RS3 and OSRS)";
-        exec = "bolt-launcher";
-        icon = "bolt-launcher";
-        terminal = false;
-        categories = [ "Game" ];
-        settings = {
-          StartupWMClass = "BoltLauncher";
-          Keywords = "RuneScape;RS3;OSRS;Bolt;MMO;";
-        };
-      };
-
-      xdg.dataFile."icons/hicolor/256x256/apps/bolt-launcher.png".source =
-        "${boltPkg}/share/icons/hicolor/256x256/apps/bolt-launcher.png";
     };
 }

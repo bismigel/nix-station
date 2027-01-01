@@ -24,11 +24,6 @@
     # from nixpkgs as end-of-life. Pin an older nixpkgs just to source it.
     nixpkgs-old.url = "github:NixOS/nixpkgs/nixos-23.11";
 
-    # Brave was dropped from nixos-unstable (#582838, no maintainer) and re-added
-    # on master (#584534) a few days later. Pinned to that master commit just to
-    # source `brave` until nixos-unstable catches up; then drop this input.
-    nixpkgs-brave.url = "github:NixOS/nixpkgs/b754bb1b83ee7189bf7372279e9a5e25d2e35f0f";
-
     # Literate (Org) Emacs configuration. Tangled into ~/.emacs.d at build time
     # by modules/home/emacs.nix.
     #

@@ -17,6 +17,9 @@ case "$lc_source" in
         # A sink monitor is not a microphone; say so rather than claiming IntMic
         echo "None"
         ;;
+    *framework16-mic*|*echo-cancel*)
+        echo "AECMic"
+        ;;
     *bluez*)
         # Bluetooth headset mic - usually the one with hardware noise cancelling
         echo "BTMic"

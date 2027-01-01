@@ -21,7 +21,7 @@ case "$lc_sink" in
     *hdmi*)
         echo "HDMI"
         ;;
-    *analog-stereo*)
+    *framework16-speakers*|*analog-stereo*)
         # Built-in audio
         if echo "$current_sink" | grep -q "usb"; then
             echo "USB"
