@@ -179,30 +179,221 @@
   # thread competes with the compositor and dropouts show up as crackle.
   security.rtkit.enable = true;
   services.pipewire = {
+    extraLadspaPackages = [ pkgs.ladspaPlugins ];
+    configPackages = [
+      (pkgs.writeTextDir "share/pipewire/filter-chain.conf.d/30-framework16-speakers.conf" (
+        builtins.toJSON {
+          "context.modules" = [
+            {
+              name = "libpipewire-module-filter-chain";
+              args = {
+                "node.description" = "Framework 16 Speakers (DSP)";
+                "media.name" = "Framework 16 Speakers (DSP)";
+                "audio.rate" = 48000;
+                "audio.channels" = 2;
+                "audio.position" = [
+                  "FL"
+                  "FR"
+                ];
+                "filter.graph" = {
+                  nodes = [
+                    {
+                      type = "builtin";
+                      name = "hp1_l";
+                      label = "bq_highpass";
+                      control = {
+                        "Freq" = 100.0;
+                        "Q" = 0.5412;
+                      };
+                    }
+                    {
+                      type = "builtin";
+                      name = "hp2_l";
+                      label = "bq_highpass";
+                      control = {
+                        "Freq" = 100.0;
+                        "Q" = 1.3066;
+                      };
+                    }
+                    {
+                      type = "builtin";
+                      name = "hp1_r";
+                      label = "bq_highpass";
+                      control = {
+                        "Freq" = 100.0;
+                        "Q" = 0.5412;
+                      };
+                    }
+                    {
+                      type = "builtin";
+                      name = "hp2_r";
+                      label = "bq_highpass";
+                      control = {
+                        "Freq" = 100.0;
+                        "Q" = 1.3066;
+                      };
+                    }
+                    {
+                      type = "builtin";
+                      name = "conv_l";
+                      label = "convolver";
+                      config = {
+                        filename = "${../files/audio/fw16-speakers-48k.wav}";
+                        channel = 0;
+                        gain = 1.4125;
+                      };
+                    }
+                    {
+                      type = "builtin";
+                      name = "conv_r";
+                      label = "convolver";
+                      config = {
+                        filename = "${../files/audio/fw16-speakers-48k.wav}";
+                        channel = 1;
+                        gain = 1.4125;
+                      };
+                    }
+                    {
+                      type = "ladspa";
+                      name = "limiter";
+                      plugin = "fast_lookahead_limiter_1913";
+                      label = "fastLookaheadLimiter";
+                      control = {
+                        "Input gain (dB)" = 0.0;
+                        "Limit (dB)" = -0.5;
+                        "Release time (s)" = 0.25;
+                      };
+                    }
+                  ];
+                  links = [
+                    {
+                      output = "hp1_l:Out";
+                      input = "hp2_l:In";
+                    }
+                    {
+                      output = "hp2_l:Out";
+                      input = "conv_l:In";
+                    }
+                    {
+                      output = "conv_l:Out";
+                      input = "limiter:Input 1";
+                    }
+                    {
+                      output = "hp1_r:Out";
+                      input = "hp2_r:In";
+                    }
+                    {
+                      output = "hp2_r:Out";
+                      input = "conv_r:In";
+                    }
+                    {
+                      output = "conv_r:Out";
+                      input = "limiter:Input 2";
+                    }
+                  ];
+                  inputs = [
+                    "hp1_l:In"
+                    "hp1_r:In"
+                  ];
+                  outputs = [
+                    "limiter:Output 1"
+                    "limiter:Output 2"
+                  ];
+                };
+                "capture.props" = {
+                  "node.name" = "framework16-speakers";
+                  "media.class" = "Audio/Sink";
+                  "priority.session" = 1009;
+                  "priority.driver" = 1009;
+                  "device.icon_name" = "audio-speakers";
+                };
+                "playback.props" = {
+                  "node.name" = "framework16-speakers.playback";
+                  "target.object" = "alsa_output.pci-0000_c1_00.6.analog-stereo";
+                  "node.dont-reconnect" = true;
+                  "node.passive" = true;
+                };
+              };
+            }
+          ];
+        }
+      ))
+    ];
     # alsa.support32Bit/pulse are already on by default here; keep the graph at
     # the codec's native 48 kHz but let 44.1 kHz material run natively instead of
     # through the resampler. 1024 frames (~21 ms) is the sweet spot for this
     # codec - lower quanta are what make AMD HDA crackle under load - and the
     # 256 floor stops applications from asking for more than it can deliver.
-    extraConfig.pipewire."10-framework16-clock" = {
-      "context.properties" = {
-        "default.clock.rate" = 48000;
-        "default.clock.allowed-rates" = [
-          44100
-          48000
+    extraConfig.pipewire = {
+      "10-framework16-clock" = {
+        "context.properties" = {
+          "default.clock.rate" = 48000;
+          "default.clock.allowed-rates" = [
+            44100
+            48000
+          ];
+          "default.clock.quantum" = 1024;
+          "default.clock.min-quantum" = 256;
+          "default.clock.max-quantum" = 4096;
+          # Music is the common case here and resampling 44.1k content is cheap on
+          # this CPU; drop to 4 (PipeWire's default) if it ever shows up in top.
+          "resample.quality" = 10;
+        };
+      };
+      # WebRTC AEC3 + high-pass filter on the internal mic.
+      # monitor.mode = true taps the active default sink's monitor ports directly
+      # (no extra virtual sink) so whatever is playing on the laptop speakers is
+      # cancelled out of the mic signal in real time. Noise suppression and AGC
+      # stay off here: browsers/call apps run their own WebRTC NS, and stacking
+      # two noise suppressors produces underwater/"fish tank" artifacts, while
+      # AGC boosts residual speaker bleed during silence.
+      "20-framework16-mic" = {
+        "context.modules" = [
+          {
+            name = "libpipewire-module-echo-cancel";
+            args = {
+              "library.name" = "aec/libspa-aec-webrtc";
+              "monitor.mode" = true;
+              "aec.args" = {
+                "webrtc.high_pass_filter" = true;
+                "webrtc.noise_suppression" = false;
+                "webrtc.gain_control" = false;
+                "webrtc.mobile_mode" = false;
+              };
+              "capture.props" = {
+                "node.name" = "framework16-mic.capture";
+                "node.description" = "Framework 16 Mic Capture";
+                "target.object" = "alsa_input.pci-0000_c1_00.6.analog-stereo";
+                "node.passive" = true;
+                "audio.channels" = 2;
+                "audio.position" = [
+                  "FL"
+                  "FR"
+                ];
+              };
+              "source.props" = {
+                "node.name" = "framework16-mic";
+                "node.description" = "Framework 16 Mic (Echo-Cancelled)";
+                "media.class" = "Audio/Source";
+                "priority.session" = 2009;
+                "priority.driver" = 2009;
+                "audio.channels" = 2;
+                "audio.position" = [
+                  "FL"
+                  "FR"
+                ];
+              };
+            };
+          }
         ];
-        "default.clock.quantum" = 1024;
-        "default.clock.min-quantum" = 256;
-        "default.clock.max-quantum" = 4096;
-        # Music is the common case here and resampling 44.1k content is cheap on
-        # this CPU; drop to 4 (PipeWire's default) if it ever shows up in top.
-        "resample.quality" = 10;
       };
     };
     # Upstream default is `api.alsa.headroom = 0`, which leaves the ALSA ring
     # buffer with no slack - the usual cause of intermittent crackle - and
     # `session.suspend-timeout-seconds = 1`, which re-introduces the codec
-    # suspend above at the PipeWire level.
+    # suspend above at the PipeWire level. Also demote raw internal speaker/mic
+    # priorities below the DSP/echo-cancelled virtual devices while keeping
+    # Bluetooth headsets (1010 / 2010) on top.
     wireplumber.extraConfig."50-framework16-speakers" = {
       "monitor.alsa.rules" = [
         {
@@ -213,8 +404,37 @@
             "session.suspend-timeout-seconds" = 0;
           };
         }
+        {
+          matches = [ { "node.name" = "alsa_output.pci-0000_c1_00.6.analog-stereo"; } ];
+          actions.update-props = {
+            "priority.session" = 900;
+            "priority.driver" = 900;
+          };
+        }
+        {
+          matches = [ { "node.name" = "alsa_input.pci-0000_c1_00.6.analog-stereo"; } ];
+          actions.update-props = {
+            "priority.session" = 1900;
+            "priority.driver" = 1900;
+          };
+        }
       ];
     };
+  };
+
+  systemd.user.services.filter-chain = {
+    wantedBy = [ "pipewire.service" ];
+    # `pipewire.service` is Type=simple, so `After=pipewire.service` fires as
+    # soon as the daemon forks—before `pipewire-0` is accepting clients. Wait
+    # briefly for the server to answer so `filter-chain` never races startup.
+    serviceConfig.ExecStartPre = pkgs.writeShellScript "wait-for-pipewire" ''
+      for _ in $(seq 1 30); do
+        if ${pkgs.pipewire}/bin/pw-cli info 0 >/dev/null 2>&1; then
+          exit 0
+        fi
+        sleep 0.2
+      done
+    '';
   };
 
   # ---- Brave: debloat via managed policies ----

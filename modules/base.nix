@@ -6,6 +6,8 @@
 }:
 let
   system = "x86_64-linux";
+  # The host submodule below has its own `config`; this names the top-level one.
+  topConfig = config;
 in
 {
   # The top-level configuration owns the values that lower-level (home-manager)
@@ -28,11 +30,44 @@ in
     # the same merged home module; only the username/home directory differ.
     hosts = lib.mkOption {
       type = lib.types.attrsOf (
-        lib.types.submodule {
-          options.username = lib.mkOption {
-            type = lib.types.str;
-          };
-        }
+        lib.types.submodule (
+          { config, ... }:
+          {
+            options = {
+              username = lib.mkOption {
+                type = lib.types.str;
+                description = "Username used by Home Manager on this host.";
+              };
+              homeDirectory = lib.mkOption {
+                type = lib.types.str;
+                default = "/home/${config.username}";
+                defaultText = lib.literalExpression ''"/home/''${username}"'';
+                description = "Home directory of that user.";
+              };
+              nixos = lib.mkOption {
+                type = lib.types.bool;
+                default = false;
+                description = "Generate a NixOS configuration from nixos/<host>.nix.";
+              };
+              homeModule = lib.mkOption {
+                type = lib.types.deferredModule;
+                readOnly = true;
+                internal = true;
+                description = ''
+                  The merged `station.home` module bound to this host's user.
+                  Both flake.homeConfigurations and the embedded Home Manager of
+                  flake.nixosConfigurations import it, so the two cannot drift.
+                '';
+              };
+            };
+
+            config.homeModule = {
+              imports = [ topConfig.station.home ];
+              home.username = config.username;
+              home.homeDirectory = config.homeDirectory;
+            };
+          }
+        )
       );
       default = { };
     };
@@ -48,7 +83,10 @@ in
 
   config.station.hosts = {
     nixos.username = "okra";
-    labanos.username = "labanos";
+    labanos = {
+      username = "labanos";
+      nixos = true;
+    };
   };
 
   config.station.pkgs = import inputs.nixpkgs {
