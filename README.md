@@ -31,9 +31,9 @@ nixos/
   README.md                # install / secrets runbook for that host
 modules/
   base.nix                 # flake systems, station.pkgs, the station.home option
-  formatter.nix            # nixfmt
+  formatter.nix            # nixfmt-tree (`nix fmt`; CI: `nix fmt -- --ci`)
   home-configurations.nix  # flake.homeConfigurations + published flake.homeModules
-  nixos-configurations.nix # flake.nixosConfigurations.labanos
+  nixos-configurations.nix # NixOS configs for hosts marked nixos = true
   home/
     identity.nix           # username/homeDirectory options, session vars, cursor
     packages.nix           # every application / CLI / font
@@ -84,6 +84,11 @@ joins the configuration. Lower-level values the feature needs (`inputs`,
 nothing is threaded through `extraSpecialArgs`. `modules/home-configurations.nix`
 pulls the merged module into `flake.homeConfigurations` and publishes it as
 `flake.homeModules.default`.
+
+Hosts are declared in `config.station.hosts`. Set `nixos = true` on a host to
+generate `flake.nixosConfigurations.<host>` from `nixos/<host>.nix`; the embedded
+Home Manager user comes from that same entry, so the two outputs cannot drift
+apart.
 
 All paths inside `files/` use `~` / `$HOME`, so the repo works for any username;
 nothing assumes `okra` or `labanos`.
@@ -186,16 +191,16 @@ values that are genuinely tied to hardware. Nothing else is per-machine.
 1. Add the host to `config.station.hosts` in `modules/base.nix`:
 
    ```nix
-   config.station.hosts = {
-     nixos.username = "okra";
-     labanos.username = "labanos";
-     mynewpc.username = "labanos";
+   config.station.hosts.mynewpc = {
+     username = "labanos";
+     nixos = true; # omit for a Home Manager-only host
    };
    ```
 
-2. Switch with that attribute: `home-manager switch --flake .#mynewpc` (or
-   `sudo nixos-rebuild switch --flake .#mynewpc` where the host is a NixOS
-   configuration).
+2. If `nixos = true`, add the host's system configuration at
+   `nixos/mynewpc.nix`. Switch with that attribute: `home-manager switch
+   --flake .#mynewpc` for a standalone host, or `sudo nixos-rebuild switch
+   --flake .#mynewpc` for a NixOS host.
 
 3. Check these hardware-specific knobs and adjust if the machine differs:
 
@@ -306,5 +311,6 @@ Add the Home Manager module to a NixOS host:
 ```
 
 No `extraSpecialArgs` are needed: the published module already carries its
-`inputs`, `pkgs` and identity, having closed over them at the top level. To reuse
-it for a different user, edit the options in `modules/home/identity.nix`.
+`inputs` and `pkgs`, having closed over them at the top level. For a different
+user, set `home.username` and `home.homeDirectory` on that user (or declare a
+host entry with the desired username and use the generated configuration).
